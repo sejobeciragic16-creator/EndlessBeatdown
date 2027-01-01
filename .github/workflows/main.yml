@@ -1,0 +1,31 @@
+name: Build Endless Beatdown
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Compile VISE and ViceHook ASI
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VSDIR=%%i
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
+          mkdir build\vise build\vicehook
+          cl /std:c++20 /O2 /EHsc /LD /DENDLESS_BEATDOWN_VISE /DUNICODE /D_UNICODE /I"EndlessBeatdown-source\src" /I"EndlessBeatdown-source\vise-sdk" "EndlessBeatdown-source\src\plugin.cpp" user32.lib /Fe:"build\vise\EndlessBeatdown.asi"
+          cl /std:c++20 /O2 /EHsc /LD /DENDLESS_BEATDOWN_VICEHOOK /DUNICODE /D_UNICODE /I"EndlessBeatdown-source\src" /I"EndlessBeatdown-source\vise-sdk" "EndlessBeatdown-source\src\plugin.cpp" user32.lib /Fe:"build\vicehook\EndlessBeatdown.asi"
+
+      - name: Upload compiled ASI artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: EndlessBeatdown-FightClubPatch
+          path: |
+            build/vise/EndlessBeatdown.asi
+            build/vicehook/EndlessBeatdown.asi

@@ -10,6 +10,10 @@
 #include <vise.hpp>
 #include <vise_game.hpp>
 
+#include <fstream>
+#include <sstream>
+
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -754,6 +758,68 @@ std::atomic<bool> g_running{false};  // the player has been seen in the world
 
 NativeHandle player_ped() { return g_game.call<NativeHandle>(native::PLAYER::PLAYER_PED_ID); }
 
+struct FightClubVenue {
+    float x, y, z, radius;
+};
+
+std::vector<FightClubVenue> load_fight_club_venues()
+{
+    std::vector<FightClubVenue> venues;
+    const char* paths[] = {
+        "mods\\FightClub\\venues.txt",
+        "plugins\\FightClub\\venues.txt",
+        "FightClub\\venues.txt"
+    };
+
+    std::ifstream file;
+    for (const char* path : paths) {
+        file.open(path);
+        if (file.is_open())
+            break;
+    }
+    if (!file.is_open())
+        return venues;
+
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.empty() || line[0] == '#' || line[0] == '@')
+            continue;
+
+        std::stringstream ss(line);
+        std::string name, sx, sy, sz, srad;
+        if (std::getline(ss, name, '|') &&
+            std::getline(ss, sx, '|') &&
+            std::getline(ss, sy, '|') &&
+            std::getline(ss, sz, '|') &&
+            std::getline(ss, srad, '|')) {
+            try {
+                FightClubVenue v{};
+                v.x = std::stof(sx);
+                v.y = std::stof(sy);
+                v.z = std::stof(sz);
+                v.radius = std::stof(srad) + 10.0f; // ring radius + 10m apron buffer
+                venues.push_back(v);
+            } catch (...) {
+                // ignore malformed lines
+            }
+        }
+    }
+    return venues;
+}
+
+std::atomic<bool> g_in_fight_club{ false };
+bool in_fight_club(Vec3 pos)
+{
+    static const std::vector<FightClubVenue> kVenues = load_fight_club_venues();
+    for (const FightClubVenue& v : kVenues) {
+        if (std::hypot(pos.x - v.x, pos.y - v.y, pos.z - v.z) <= v.radius)
+            return true;
+    }
+    return false;
+}
+
+void clean_up();
+
 void update()
 {
     if (!g_game.ready())
@@ -761,6 +827,13 @@ void update()
     const NativeHandle player = player_ped();
     if (!exists(player))
         return;
+
+    if (in_fight_club(position(player))) {
+        g_in_fight_club = true;
+        clean_up();
+        return;
+    }
+    g_in_fight_club = false;
     g_running = true;
 
     const Weapon weapon = held_weapon(player);
